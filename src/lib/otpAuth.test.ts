@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import crypto from 'node:crypto';
 import {
   derivePhoneUid,
+  getTwilioConfigStatus,
   hashOtpCode,
   isValidE164,
+  mapTwilioErrorMessage,
   maskE164,
   signSessionToken,
   verifyOtpHash,
@@ -50,4 +52,61 @@ test('validates E.164 phone format and masks digits cleanly', () => {
   assert.equal(isValidE164('9876543210'), false);
   assert.equal(isValidE164('+0123456'), false);
   assert.match(maskE164('+919876543210'), /^\+91 •+ 3210$/);
+});
+
+test('validates Twilio configuration strictly and rejects placeholders', () => {
+  assert.equal(getTwilioConfigStatus({}).valid, false);
+  assert.equal(getTwilioConfigStatus({}).configured, false);
+
+  const partial = getTwilioConfigStatus({ TWILIO_ACCOUNT_SID: 'AC' + 'a'.repeat(32) });
+  assert.equal(partial.configured, true);
+  assert.equal(partial.valid, false);
+
+  const placeholder = getTwilioConfigStatus({
+    TWILIO_ACCOUNT_SID: 'MY_TWILIO_SID',
+    TWILIO_AUTH_TOKEN: 'MY_TWILIO_TOKEN_12345',
+    TWILIO_PHONE_NUMBER: '+14155551234',
+  });
+  assert.equal(placeholder.configured, true);
+  assert.equal(placeholder.valid, false);
+
+  const badSid = getTwilioConfigStatus({
+    TWILIO_ACCOUNT_SID: 'AC12345',
+    TWILIO_AUTH_TOKEN: 'a'.repeat(32),
+    TWILIO_PHONE_NUMBER: '+14155551234',
+  });
+  assert.equal(badSid.valid, false);
+
+  const valid = getTwilioConfigStatus({
+    TWILIO_ACCOUNT_SID: ` "AC${'a1b2c3d4'.repeat(4)}" `,
+    TWILIO_AUTH_TOKEN: 'f'.repeat(32),
+    TWILIO_PHONE_NUMBER: '+14155551234',
+  });
+  assert.equal(valid.valid, true);
+  assert.equal(valid.mode, 'twilio_sms');
+  assert.equal(valid.sid, `AC${'a1b2c3d4'.repeat(4)}`);
+
+  const verifyMode = getTwilioConfigStatus({
+    TWILIO_ACCOUNT_SID: `AC${'1234abcd'.repeat(4)}`,
+    TWILIO_AUTH_TOKEN: 'f'.repeat(32),
+    TWILIO_VERIFY_SERVICE_SID: `VA${'deadbeef'.repeat(4)}`,
+  });
+  assert.equal(verifyMode.valid, true);
+  assert.equal(verifyMode.mode, 'twilio_verify');
+
+  const swappedVa = getTwilioConfigStatus({
+    TWILIO_ACCOUNT_SID: `VA${'deadbeef'.repeat(4)}`,
+    TWILIO_AUTH_TOKEN: 'f'.repeat(32),
+    TWILIO_PHONE_NUMBER: '+14155551234',
+  });
+  assert.equal(swappedVa.valid, false);
+  assert.match(swappedVa.reason || '', /TWILIO_VERIFY_SERVICE_SID/);
+});
+
+test('maps Twilio error codes to actionable messages', () => {
+  assert.equal(mapTwilioErrorMessage(401, 20003).isConfigOrTrialError, true);
+  assert.equal(mapTwilioErrorMessage(400, 21608).isConfigOrTrialError, true);
+  assert.equal(mapTwilioErrorMessage(400, 21211).isConfigOrTrialError, false);
+  assert.match(mapTwilioErrorMessage(400, 21608).message, /trial/i);
+  assert.match(mapTwilioErrorMessage(429, 60203).message, /maximum/i);
 });

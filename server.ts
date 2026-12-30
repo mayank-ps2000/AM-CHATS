@@ -7,8 +7,10 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import {
   derivePhoneUid,
+  getTwilioConfigStatus,
   hashOtpCode,
   isValidE164,
+  mapTwilioErrorMessage,
   maskE164,
   signSessionToken,
   verifyOtpHash,
@@ -56,6 +58,7 @@ interface StoredUser {
 interface StoredOtpChallenge {
   challengeId: string;
   phoneE164: string;
+  deliveryMode: 'twilio_verify' | 'sms' | 'preview';
   codeHash: string;
   saltHex: string;
   expiresAt: number;
@@ -69,6 +72,7 @@ interface StoredOtpChallenge {
     language: string;
     about: string;
     avatarUrl: string;
+    accountMode: 'personal' | 'business' | 'parent_managed';
   };
 }
 
@@ -202,35 +206,165 @@ function toDirectoryEntry(user: StoredUser) {
   };
 }
 
-function isTwilioConfigured(): boolean {
-  return Boolean(
-    process.env.TWILIO_ACCOUNT_SID &&
-      process.env.TWILIO_AUTH_TOKEN &&
-      process.env.TWILIO_PHONE_NUMBER,
-  );
+function getTwilioStatus() {
+  return getTwilioConfigStatus(process.env);
 }
 
-async function sendTwilioSms(toPhoneE164: string, code: string): Promise<void> {
-  const sid = process.env.TWILIO_ACCOUNT_SID || '';
-  const token = process.env.TWILIO_AUTH_TOKEN || '';
-  const from = process.env.TWILIO_PHONE_NUMBER || '';
-  const url = `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`;
+interface TwilioSendResult {
+  ok: boolean;
+  httpStatus: number;
+  twilioCode?: number;
+  message?: string;
+  isConfigOrTrialError?: boolean;
+}
+
+async function sendTwilioSms(toPhoneE164: string, code: string): Promise<TwilioSendResult> {
+  const cfg = getTwilioStatus();
+  if (!cfg.valid || cfg.mode !== 'twilio_sms') {
+    return { ok: false, httpStatus: 0, message: cfg.reason, isConfigOrTrialError: true };
+  }
+  const url = `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(cfg.sid)}/Messages.json`;
   const params = new URLSearchParams({
     To: toPhoneE164,
-    From: from,
+    From: cfg.from,
     Body: `Your AM CHATS verification code is ${code}. It expires in 5 minutes. Do not share this code with anyone.`,
   });
-  const basic = Buffer.from(`${sid}:${token}`).toString('base64');
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Basic ${basic}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: params.toString(),
+  const basic = Buffer.from(`${cfg.sid}:${cfg.token}`).toString('base64');
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${basic}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: params.toString(),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.ok) {
+      return { ok: true, httpStatus: res.status };
+    }
+    let twilioCode: number | undefined;
+    try {
+      const errJson = (await res.json()) as { code?: number };
+      if (typeof errJson?.code === 'number') twilioCode = errJson.code;
+    } catch {
+      // ignore non-JSON body
+    }
+    const mapped = mapTwilioErrorMessage(res.status, twilioCode);
+    console.warn(`[AM CHATS OTP] Twilio SMS failed: HTTP ${res.status}, code=${twilioCode ?? 'none'}`);
+    return {
+      ok: false,
+      httpStatus: res.status,
+      twilioCode,
+      message: mapped.message,
+      isConfigOrTrialError: mapped.isConfigOrTrialError,
+    };
+  } catch (err) {
+    const timedOut = err instanceof Error && err.name === 'TimeoutError';
+    console.warn(`[AM CHATS OTP] Twilio SMS request error: ${timedOut ? 'timeout' : 'network'}`);
+    return {
+      ok: false,
+      httpStatus: 504,
+      message: timedOut
+        ? 'SMS gateway timed out. Please try again.'
+        : 'Could not reach the SMS gateway right now.',
+      isConfigOrTrialError: false,
+    };
+  }
+}
+
+async function sendTwilioVerifyOtp(toPhoneE164: string): Promise<TwilioSendResult> {
+  const cfg = getTwilioStatus();
+  if (!cfg.valid || cfg.mode !== 'twilio_verify') {
+    return { ok: false, httpStatus: 0, message: cfg.reason, isConfigOrTrialError: true };
+  }
+  const url = `https://verify.twilio.com/v2/Services/${encodeURIComponent(cfg.verifyServiceSid)}/Verifications`;
+  const params = new URLSearchParams({
+    To: toPhoneE164,
+    Channel: 'sms',
   });
-  if (!res.ok) {
-    throw new Error('SMS gateway rejected the verification request.');
+  const basic = Buffer.from(`${cfg.sid}:${cfg.token}`).toString('base64');
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${basic}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: params.toString(),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.ok) {
+      return { ok: true, httpStatus: res.status };
+    }
+    let twilioCode: number | undefined;
+    try {
+      const errJson = (await res.json()) as { code?: number };
+      if (typeof errJson?.code === 'number') twilioCode = errJson.code;
+    } catch {
+      // ignore non-JSON body
+    }
+    const mapped = mapTwilioErrorMessage(res.status, twilioCode);
+    console.warn(`[AM CHATS OTP] Twilio Verify send failed: HTTP ${res.status}, code=${twilioCode ?? 'none'}`);
+    return {
+      ok: false,
+      httpStatus: res.status,
+      twilioCode,
+      message: mapped.message,
+      isConfigOrTrialError: mapped.isConfigOrTrialError,
+    };
+  } catch (err) {
+    const timedOut = err instanceof Error && err.name === 'TimeoutError';
+    console.warn(`[AM CHATS OTP] Twilio Verify request error: ${timedOut ? 'timeout' : 'network'}`);
+    return {
+      ok: false,
+      httpStatus: 504,
+      message: timedOut
+        ? 'SMS verification service timed out. Please try again.'
+        : 'Could not reach the SMS verification service right now.',
+      isConfigOrTrialError: false,
+    };
+  }
+}
+
+async function checkTwilioVerifyOtp(toPhoneE164: string, code: string): Promise<{ ok: boolean; error?: string; status: number }> {
+  const cfg = getTwilioStatus();
+  if (!cfg.valid || cfg.mode !== 'twilio_verify') {
+    return { ok: false, status: 503, error: 'Twilio Verify service is not configured.' };
+  }
+  const url = `https://verify.twilio.com/v2/Services/${encodeURIComponent(cfg.verifyServiceSid)}/VerificationCheck`;
+  const params = new URLSearchParams({
+    To: toPhoneE164,
+    Code: code,
+  });
+  const basic = Buffer.from(`${cfg.sid}:${cfg.token}`).toString('base64');
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${basic}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: params.toString(),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      let twilioCode: number | undefined;
+      try {
+        const errJson = (await res.json()) as { code?: number };
+        if (typeof errJson?.code === 'number') twilioCode = errJson.code;
+      } catch {
+        // ignore non-JSON body
+      }
+      if (res.status === 404 || twilioCode === 20404) {
+        return { ok: false, status: 400, error: 'Verification code expired or already used. Request a new OTP.' };
+      }
+      return { ok: false, status: 502, error: mapTwilioErrorMessage(res.status, twilioCode).message };
+    }
+    const json = (await res.json()) as { status?: string };
+    return { ok: json.status === 'approved', status: json.status === 'approved' ? 200 : 401 };
+  } catch {
+    return { ok: false, status: 504, error: 'Could not reach SMS verification service. Please try again.' };
   }
 }
 
@@ -314,10 +448,14 @@ app.set('trust proxy', 1);
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/api/health', (_req: Request, res: Response) => {
+  const twilio = getTwilioStatus();
   res.json({
     ok: true,
     service: 'AM CHATS',
-    smsConfigured: isTwilioConfigured(),
+    smsConfigured: twilio.valid,
+    smsMode: twilio.mode,
+    smsStatus: twilio.valid ? 'ready' : twilio.configured ? 'invalid_config' : 'unconfigured',
+    ...(twilio.configured && !twilio.valid ? { smsHint: twilio.reason } : {}),
   });
 });
 
@@ -331,8 +469,11 @@ app.post('/api/otp/send', async (req: Request, res: Response) => {
   const dialCode = safeStr(body.dialCode, 8) || '+91';
   const region = safeStr(body.region, 64) || 'India';
   const language = safeStr(body.language, 16) || 'en';
-  const about = safeStr(body.about, 160) || 'Hey there! I am using AM CHATS.';
+  const about = safeStr(body.about, 160) || 'Available on AM CHATS';
   const avatarUrl = safeAvatarUrl(body.avatarUrl);
+  const rawMode = safeStr(body.accountMode, 24);
+  const accountMode: 'personal' | 'business' | 'parent_managed' =
+    rawMode === 'business' || rawMode === 'parent_managed' ? rawMode : 'personal';
   const privacyAccepted = body.privacyAccepted === true;
 
   if (!isValidE164(phoneE164)) {
@@ -371,24 +512,65 @@ app.post('/api/otp/send', async (req: Request, res: Response) => {
     return;
   }
 
-  const code = String(crypto.randomInt(100000, 999999));
-  const saltHex = crypto.randomBytes(16).toString('hex');
-  const codeHash = hashOtpCode(code, saltHex);
+  const allowPreviewFallback = body.allowPreviewFallback === true;
   const challengeId = `otp_${crypto.randomBytes(16).toString('hex')}`;
   const expiresInSec = 300;
+  const isRegisteredNumber = uidByPhoneE164.has(phoneE164);
 
-  if (isTwilioConfigured()) {
-    try {
-      await sendTwilioSms(phoneE164, code);
-    } catch {
-      res.status(502).json({ error: 'Could not deliver SMS OTP right now. Please try again.' });
-      return;
+  const twilio = getTwilioStatus();
+  let deliveryMode: StoredOtpChallenge['deliveryMode'] = 'preview';
+  let previewCode: string | undefined;
+  let codeHash = '';
+  let saltHex = '';
+
+  if (twilio.valid) {
+    if (twilio.mode === 'twilio_verify') {
+      const verifyResult = await sendTwilioVerifyOtp(phoneE164);
+      if (!verifyResult.ok) {
+        res.status(verifyResult.httpStatus === 504 ? 504 : 502).json({
+          error: verifyResult.message || 'Could not send SMS OTP to this phone number right now.',
+          code: 'SMS_DELIVERY_FAILED',
+          smsErrorCode: verifyResult.twilioCode,
+        });
+        return;
+      }
+      deliveryMode = 'twilio_verify';
+    } else {
+      const code = String(crypto.randomInt(100000, 1000000));
+      saltHex = crypto.randomBytes(16).toString('hex');
+      codeHash = hashOtpCode(code, saltHex);
+      const smsResult = await sendTwilioSms(phoneE164, code);
+      if (!smsResult.ok) {
+        res.status(smsResult.httpStatus === 504 ? 504 : 502).json({
+          error: smsResult.message || 'Could not send SMS OTP to this phone number right now.',
+          code: 'SMS_DELIVERY_FAILED',
+          smsErrorCode: smsResult.twilioCode,
+        });
+        return;
+      }
+      deliveryMode = 'sms';
     }
+  } else if (allowPreviewFallback) {
+    const code = String(crypto.randomInt(100000, 1000000));
+    saltHex = crypto.randomBytes(16).toString('hex');
+    codeHash = hashOtpCode(code, saltHex);
+    previewCode = code;
+    deliveryMode = 'preview';
+  } else {
+    res.status(503).json({
+      error:
+        twilio.reason ||
+        'Real SMS delivery is not active yet. Set valid Twilio credentials in Settings → Secrets to send OTP codes straight to phone numbers.',
+      code: 'SMS_NOT_CONFIGURED',
+      smsStatus: twilio.configured ? 'invalid_config' : 'unconfigured',
+    });
+    return;
   }
 
   otpChallenges.set(challengeId, {
     challengeId,
     phoneE164,
+    deliveryMode,
     codeHash,
     saltHex,
     expiresAt: now + expiresInSec * 1000,
@@ -402,17 +584,20 @@ app.post('/api/otp/send', async (req: Request, res: Response) => {
       language,
       about,
       avatarUrl,
+      accountMode,
     },
   });
   phoneCooldowns.set(phoneE164, now);
 
-  if (isTwilioConfigured()) {
+  if (deliveryMode === 'sms' || deliveryMode === 'twilio_verify') {
     res.json({
       sent: true,
       challengeId,
       expiresInSec,
       cooldownSec: 20,
       deliveryMode: 'sms',
+      smsProvider: deliveryMode,
+      isRegisteredNumber,
       maskedPhone: maskE164(phoneE164),
     });
   } else {
@@ -422,13 +607,15 @@ app.post('/api/otp/send', async (req: Request, res: Response) => {
       expiresInSec,
       cooldownSec: 20,
       deliveryMode: 'preview',
-      previewCode: code,
+      previewCode,
+      isRegisteredNumber,
       maskedPhone: maskE164(phoneE164),
+      ...(twilio.reason ? { fallbackReason: twilio.reason } : {}),
     });
   }
 });
 
-app.post('/api/otp/verify', (req: Request, res: Response) => {
+app.post('/api/otp/verify', async (req: Request, res: Response) => {
   const body = req.body as Record<string, unknown>;
   const challengeId = safeStr(body.challengeId, 128);
   const otp = safeStr(body.otp, 12).replace(/\D/g, '');
@@ -456,7 +643,19 @@ app.post('/api/otp/verify', (req: Request, res: Response) => {
     return;
   }
 
-  const ok = verifyOtpHash(otp, challenge.saltHex, challenge.codeHash);
+  let ok = false;
+  if (challenge.deliveryMode === 'twilio_verify') {
+    const check = await checkTwilioVerifyOtp(challenge.phoneE164, otp);
+    if (check.error) {
+      if (check.status === 400) otpChallenges.delete(challengeId);
+      res.status(check.status).json({ error: check.error });
+      return;
+    }
+    ok = check.ok;
+  } else {
+    ok = verifyOtpHash(otp, challenge.saltHex, challenge.codeHash);
+  }
+
   if (!ok) {
     challenge.attempts += 1;
     const remaining = Math.max(0, 5 - challenge.attempts);
@@ -479,6 +678,7 @@ app.post('/api/otp/verify', (req: Request, res: Response) => {
   const saved: StoredUser = {
     uid,
     displayName: challenge.pendingProfile.displayName,
+    username: existing?.username,
     phoneNumber: challenge.pendingProfile.phoneNumber,
     phoneE164: challenge.phoneE164,
     countryCode: challenge.pendingProfile.countryCode,
@@ -487,6 +687,7 @@ app.post('/api/otp/verify', (req: Request, res: Response) => {
     language: challenge.pendingProfile.language,
     about: challenge.pendingProfile.about,
     avatarUrl: challenge.pendingProfile.avatarUrl,
+    accountMode: challenge.pendingProfile.accountMode || existing?.accountMode || 'personal',
     privacyAcceptedAt: existing?.privacyAcceptedAt || nowIso,
     createdAt: existing?.createdAt || nowIso,
     updatedAt: nowIso,
@@ -502,6 +703,7 @@ app.post('/api/otp/verify', (req: Request, res: Response) => {
     user: {
       uid: saved.uid,
       displayName: saved.displayName,
+      username: saved.username,
       phoneNumber: saved.phoneNumber,
       phoneE164: saved.phoneE164,
       countryCode: saved.countryCode,
@@ -510,6 +712,7 @@ app.post('/api/otp/verify', (req: Request, res: Response) => {
       language: saved.language,
       about: saved.about,
       avatarUrl: saved.avatarUrl,
+      accountMode: saved.accountMode,
       isOnline: true,
       privacyAcceptedAt: saved.privacyAcceptedAt,
       createdAt: saved.createdAt,

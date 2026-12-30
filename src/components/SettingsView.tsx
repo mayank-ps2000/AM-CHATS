@@ -19,7 +19,9 @@ import {
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { AvatarStudioModal } from './AvatarStudioModal';
+import { WallpaperStudioSection, type WallpaperChatTarget } from './WallpaperStudioSection';
 import { AM_THEMES } from '../lib/themes';
+import type { ChatWallpaperConfig } from '../lib/wallpapers';
 import { LANGUAGES, REGIONS, getRegionByCode } from '../lib/phone';
 import { formatBytes, hashSecretCode, validateUsername } from '../lib/securityUtils';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -44,6 +46,9 @@ interface SettingsViewProps {
   storageUsageBytes: { chats: number; ai: number; contacts: number; total: number };
   blockedIds: string[];
   reports: SafetyReport[];
+  wallpaperTargets: WallpaperChatTarget[];
+  chatWallpapers: Record<string, ChatWallpaperConfig>;
+  onChangeChatWallpaper: (targetId: string, config: ChatWallpaperConfig | null) => void;
   onSelectTheme: (id: ThemeId) => void;
   onOpenPrivacy: () => void;
   onOpenLinkedDevices: () => void;
@@ -80,6 +85,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   storageUsageBytes,
   blockedIds,
   reports,
+  wallpaperTargets,
+  chatWallpapers,
+  onChangeChatWallpaper,
   onSelectTheme,
   onOpenPrivacy,
   onOpenLinkedDevices,
@@ -480,6 +488,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             })}
           </div>
         </section>
+
+        {/* Per-Chat Futuristic Wallpaper Studio */}
+        <WallpaperStudioSection
+          targets={wallpaperTargets}
+          wallpapers={chatWallpapers}
+          onChangeWallpaper={onChangeChatWallpaper}
+        />
 
         {/* Linked Devices & Multi-Device */}
         <section className="space-y-4 pb-8 border-b border-[#E9EDEF] dark:border-white/[0.08]">

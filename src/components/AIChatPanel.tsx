@@ -13,6 +13,7 @@ interface AIChatPanelProps {
   placeholder: string;
   subtitle: string;
   isDark: boolean;
+  wallpaperStyle?: React.CSSProperties;
   isOnline: boolean;
   forceOfflineAI: boolean;
   onToggleForceOfflineAI: () => void;
@@ -45,6 +46,7 @@ export const AIChatPanel: React.FC<AIChatPanelProps> = ({
   placeholder,
   subtitle,
   isDark,
+  wallpaperStyle,
   isOnline,
   forceOfflineAI,
   onToggleForceOfflineAI,
@@ -163,8 +165,9 @@ export const AIChatPanel: React.FC<AIChatPanelProps> = ({
       {/* Body */}
       <div
         className={`flex-1 overflow-y-auto px-4 sm:px-8 py-6 space-y-3 ${
-          isDark ? 'chat-wallpaper-dark' : 'chat-wallpaper-light'
+          wallpaperStyle ? '' : isDark ? 'chat-wallpaper-dark' : 'chat-wallpaper-light'
         }`}
+        style={wallpaperStyle}
       >
         {isOfflineActive && (
           <div className="max-w-xl mx-auto rounded-2xl bg-amber-500/12 border border-amber-500/25 px-4 py-2.5 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2">

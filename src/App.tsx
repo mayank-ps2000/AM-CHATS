@@ -29,6 +29,12 @@ import {
 } from './lib/phone';
 import { t } from './lib/i18n';
 import { applyThemeToDocument } from './lib/themes';
+import {
+  buildWallpaperCss,
+  getEffectiveWallpaperConfig,
+  type ChatWallpaperConfig,
+} from './lib/wallpapers';
+import type { WallpaperChatTarget } from './components/WallpaperStudioSection';
 import { generateOfflineAIReply } from './lib/offlineAi';
 import { MAX_GROUP_CALL_PARTICIPANTS, MAX_GROUP_MEMBERS, pruneExpiredLinkedDevices } from './lib/securityUtils';
 import { useOnlineStatus } from './hooks/usePWAInstall';
@@ -68,6 +74,7 @@ import type {
 
 const PREVIEW_STORAGE_KEY = 'am_chats_preview_profile_v1';
 const THEME_STORAGE_KEY = 'am_chats_theme_id_v3';
+const WALLPAPERS_STORAGE_KEY = 'am_chats_wallpapers_v1';
 const AI_LOCAL_STORAGE_KEY = 'am_chats_ai_local_v1';
 const PINNED_STORAGE_KEY = 'am_chats_pinned_v1';
 const TIMERS_STORAGE_KEY = 'am_chats_timers_v1';
@@ -186,6 +193,18 @@ function AMChatsApp() {
       // ignore
     }
   }, [themeId]);
+
+  const [chatWallpapers, setChatWallpapers] = useState<Record<string, ChatWallpaperConfig>>(() =>
+    readJson(WALLPAPERS_STORAGE_KEY, {}),
+  );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(WALLPAPERS_STORAGE_KEY, JSON.stringify(chatWallpapers));
+    } catch {
+      // ignore
+    }
+  }, [chatWallpapers]);
 
   // Phone-OTP Auth & Profile state (Bearer session token held strictly in memory)
   const [authReady, setAuthReady] = useState(false);
@@ -1690,6 +1709,7 @@ function AMChatsApp() {
             placeholder={strings.askAiPlaceholder}
             subtitle={strings.aiSubtitle}
             isDark={isDark}
+            wallpaperStyle={buildWallpaperCss(getEffectiveWallpaperConfig(chatWallpapers, 'ai'))}
             isOnline={isOnline}
             forceOfflineAI={forceOfflineAI}
             onToggleForceOfflineAI={() => setForceOfflineAI((v) => !v)}
@@ -1767,6 +1787,29 @@ function AMChatsApp() {
             storageUsageBytes={storageUsageBytes}
             blockedIds={blockedIds}
             reports={reports}
+            wallpaperTargets={[
+              { id: 'default', label: 'All chats (Default)', kind: 'default' },
+              { id: 'ai', label: 'AM CHATS AI', kind: 'ai' },
+              ...conversations.map((c): WallpaperChatTarget => {
+                const peerId = c.participantIds.find((id) => id !== profile.uid) || '';
+                const label =
+                  c.kind === 'self'
+                    ? 'You (Saved Notes)'
+                    : c.kind === 'group'
+                      ? c.groupName || 'Group Chat'
+                      : c.participantNames[peerId] || 'Contact';
+                return { id: c.id, label, kind: c.kind || 'direct' };
+              }),
+            ]}
+            chatWallpapers={chatWallpapers}
+            onChangeChatWallpaper={(targetId, config) =>
+              setChatWallpapers((prev) => {
+                const next = { ...prev };
+                if (!config || config.presetId === 'default') delete next[targetId];
+                else next[targetId] = config;
+                return next;
+              })
+            }
             onSelectTheme={setThemeId}
             onOpenPrivacy={() => setPrivacyOpen(true)}
             onOpenLinkedDevices={() => setLinkedDevicesOpen(true)}
@@ -1806,6 +1849,9 @@ function AMChatsApp() {
             messages={activeMessages}
             currentUserId={profile.uid}
             isDark={isDark}
+            wallpaperStyle={buildWallpaperCss(
+              getEffectiveWallpaperConfig(chatWallpapers, activeConversation.id),
+            )}
             isPeerOnline={directory.some((d) => d.uid === activePeerId && d.isOnline)}
             isPinned={pinnedIds.includes(activeConversation.id)}
             isLocked={lockedIds.includes(activeConversation.id)}

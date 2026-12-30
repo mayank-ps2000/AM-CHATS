@@ -61,7 +61,27 @@ interface ChallengeInfo {
   expiresInSec: number;
   cooldownSec: number;
   deliveryMode: 'sms' | 'preview';
+  isRegisteredNumber?: boolean;
   previewCode?: string;
+  fallbackReason?: string;
+}
+
+interface SmsHealthInfo {
+  loaded: boolean;
+  smsConfigured: boolean;
+  smsStatus: 'ready' | 'invalid_config' | 'unconfigured';
+  smsMode?: 'twilio_verify' | 'twilio_sms' | 'none';
+  smsHint?: string;
+}
+
+async function readJsonSafe<T>(res: Response): Promise<T> {
+  const raw = await res.text();
+  if (!raw) return {} as T;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return {} as T;
+  }
 }
 
 export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
@@ -91,16 +111,46 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [smsSetupNeeded, setSmsSetupNeeded] = useState(false);
+  const [smsHealth, setSmsHealth] = useState<SmsHealthInfo>({
+    loaded: false,
+    smsConfigured: false,
+    smsStatus: 'unconfigured',
+  });
   const [challenge, setChallenge] = useState<ChallengeInfo | null>(null);
   const [digits, setDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [resendLeft, setResendLeft] = useState(0);
   const [expiryLeft, setExpiryLeft] = useState(0);
 
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const verifyBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const region = getRegionByCode(countryCode);
   const langObj = getLanguageByCode(language);
   const strings = t(language);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/health')
+      .then((res) => readJsonSafe<Partial<SmsHealthInfo>>(res))
+      .then((data) => {
+        if (!active) return;
+        setSmsHealth({
+          loaded: true,
+          smsConfigured: Boolean(data.smsConfigured),
+          smsStatus: data.smsStatus || 'unconfigured',
+          smsMode: data.smsMode,
+          smsHint: data.smsHint,
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setSmsHealth({ loaded: true, smsConfigured: false, smsStatus: 'unconfigured' });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (step !== 'otp') return;
@@ -153,7 +203,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
     };
   };
 
-  const requestOtp = async () => {
+  const requestOtp = async (allowPreviewFallback = false) => {
     const payload = buildValidatedPayload();
     if (!payload) return;
     if (!privacyAccepted) {
@@ -163,6 +213,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
 
     setBusy(true);
     setError(null);
+    setSmsSetupNeeded(false);
     try {
       const res = await fetch('/api/otp/send', {
         method: 'POST',
@@ -170,19 +221,26 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
         body: JSON.stringify({
           ...payload,
           privacyAccepted: true,
+          allowPreviewFallback,
         }),
       });
-      const json = (await res.json()) as {
+      const json = await readJsonSafe<{
         sent?: boolean;
         challengeId?: string;
         expiresInSec?: number;
         cooldownSec?: number;
         deliveryMode?: 'sms' | 'preview';
+        isRegisteredNumber?: boolean;
         previewCode?: string;
+        fallbackReason?: string;
         maskedPhone?: string;
+        code?: string;
         error?: string;
-      };
+      }>(res);
       if (!res.ok || !json.sent || !json.challengeId) {
+        if (json.code === 'SMS_NOT_CONFIGURED') {
+          setSmsSetupNeeded(true);
+        }
         setError(json.error || 'Could not send OTP right now. Please try again.');
         return;
       }
@@ -193,15 +251,18 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
         maskedPhone: json.maskedPhone || payload.phoneE164,
         expiresInSec: json.expiresInSec || 300,
         cooldownSec: json.cooldownSec || 20,
-        deliveryMode: json.deliveryMode || 'preview',
+        deliveryMode: json.deliveryMode || 'sms',
+        isRegisteredNumber: json.isRegisteredNumber,
         previewCode: json.previewCode,
+        fallbackReason: json.fallbackReason,
       });
       setDigits(['', '', '', '', '', '']);
       setResendLeft(json.cooldownSec || 20);
       setExpiryLeft(json.expiresInSec || 300);
       setStep('otp');
+      window.setTimeout(() => inputRefs.current[0]?.focus(), 30);
     } catch {
-      setError('Network error while requesting verification code.');
+      setError('Network error while requesting verification code. Check your connection and try again.');
     } finally {
       setBusy(false);
     }
@@ -209,11 +270,45 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
 
   const handleSendFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await requestOtp();
+    await requestOtp(false);
+  };
+
+  const fillOtpDigits = (raw: string, startIdx = 0) => {
+    const cleaned = raw.replace(/\D/g, '');
+    if (!cleaned) return false;
+    const chars = cleaned.slice(0, 6).split('');
+    if (cleaned.length >= 6 || startIdx === 0) {
+      const next = ['', '', '', '', '', ''];
+      chars.forEach((ch, i) => {
+        if (i < 6) next[i] = ch;
+      });
+      setDigits(next);
+      setError(null);
+      if (chars.length >= 6) {
+        window.setTimeout(() => verifyBtnRef.current?.focus(), 20);
+      } else {
+        inputRefs.current[Math.min(5, chars.length)]?.focus();
+      }
+      return true;
+    }
+    setDigits((prev) => {
+      const next = [...prev];
+      chars.forEach((ch, offset) => {
+        if (startIdx + offset < 6) next[startIdx + offset] = ch;
+      });
+      if (next.every((d) => d.length === 1)) {
+        window.setTimeout(() => verifyBtnRef.current?.focus(), 20);
+      }
+      return next;
+    });
+    setError(null);
+    inputRefs.current[Math.min(5, startIdx + chars.length)]?.focus();
+    return true;
   };
 
   const handleDigitChange = (idx: number, raw: string) => {
     const cleaned = raw.replace(/\D/g, '');
+    setError(null);
     if (!cleaned) {
       setDigits((prev) => {
         const next = [...prev];
@@ -223,16 +318,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
       return;
     }
     if (cleaned.length > 1) {
-      const slice = cleaned.slice(0, 6).split('');
-      setDigits((prev) => {
-        const next = [...prev];
-        slice.forEach((ch, offset) => {
-          if (idx + offset < 6) next[idx + offset] = ch;
-        });
-        return next;
-      });
-      const focusIdx = Math.min(5, idx + slice.length);
-      inputRefs.current[focusIdx]?.focus();
+      fillOtpDigits(cleaned, idx);
       return;
     }
     setDigits((prev) => {
@@ -240,18 +326,39 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
       next[idx] = cleaned;
       return next;
     });
-    if (idx < 5) inputRefs.current[idx + 1]?.focus();
+    if (idx < 5) {
+      inputRefs.current[idx + 1]?.focus();
+    } else {
+      window.setTimeout(() => verifyBtnRef.current?.focus(), 20);
+    }
+  };
+
+  const handleDigitPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData('text');
+    if (fillOtpDigits(pasted, 0)) {
+      e.preventDefault();
+    }
   };
 
   const handleDigitKeyDown = (idx: number, e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Backspace' && !digits[idx] && idx > 0) {
       inputRefs.current[idx - 1]?.focus();
+    } else if (e.key === 'ArrowLeft' && idx > 0) {
+      e.preventDefault();
+      inputRefs.current[idx - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && idx < 5) {
+      e.preventDefault();
+      inputRefs.current[idx + 1]?.focus();
     }
   };
 
   const handleVerifySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!challenge) return;
+    if (expiryLeft <= 0) {
+      setError('This OTP code has expired. Tap Resend OTP to get a fresh 6-digit code.');
+      return;
+    }
     const otp = digits.join('');
     if (otp.length !== 6) {
       setError('Enter all 6 digits of your verification code.');
@@ -268,22 +375,22 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
           otp,
         }),
       });
-      const json = (await res.json()) as {
+      const json = await readJsonSafe<{
         verified?: boolean;
         token?: string;
         user?: UserProfile;
         error?: string;
-      };
+      }>(res);
       if (!res.ok || !json.verified || !json.token || !json.user) {
         setError(json.error || 'Verification failed. Check your 6-digit code.');
         return;
       }
       onVerifiedOtp(json.token, {
         ...json.user,
-        accountMode,
+        accountMode: json.user.accountMode || accountMode,
       });
     } catch {
-      setError('Network error while verifying OTP code.');
+      setError('Network error while verifying OTP code. Check your connection and try again.');
     } finally {
       setBusy(false);
     }
@@ -717,9 +824,47 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                     </span>
                   </label>
 
+                  {/* Live SMS Delivery Notice */}
+                  {smsHealth.loaded && (
+                    <div
+                      className={`rounded-2xl border px-3.5 py-2.5 text-xs leading-relaxed ${
+                        smsHealth.smsConfigured
+                          ? 'bg-[#008069]/10 dark:bg-[#00E5B0]/10 border-[#008069]/25 dark:border-[#00E5B0]/25 text-[#0B2620] dark:text-[#CCFBF1]'
+                          : 'bg-amber-50 dark:bg-amber-950/35 border-amber-200 dark:border-amber-900/60 text-amber-900 dark:text-amber-200'
+                      }`}
+                    >
+                      {smsHealth.smsConfigured ? (
+                        <span>
+                          <strong>Live SMS ready:</strong> OTP codes are sent directly to your entered or registered phone number.
+                        </span>
+                      ) : (
+                        <span>
+                          <strong>Real SMS setup required:</strong>{' '}
+                          {smsHealth.smsHint || 'Configure valid Twilio credentials in Settings → Secrets.'}{' '}
+                          Use <code>TWILIO_ACCOUNT_SID</code> (<code>AC...</code>), <code>TWILIO_AUTH_TOKEN</code>, and either{' '}
+                          <code>TWILIO_PHONE_NUMBER</code> or <code>TWILIO_VERIFY_SERVICE_SID</code> (<code>VA...</code>).
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {error && (
-                    <div role="alert" className="rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">
-                      {error}
+                    <div role="alert" className="rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300 space-y-2">
+                      <div>
+                        {smsSetupNeeded
+                          ? 'SMS could not be sent to your phone number until valid Twilio credentials are saved in Settings → Secrets.'
+                          : error}
+                      </div>
+                      {smsSetupNeeded && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void requestOtp(true)}
+                          className="font-semibold underline text-[#008069] dark:text-[#00E5B0] cursor-pointer"
+                        >
+                          Continue with an in-app test OTP instead
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -730,7 +875,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                       className="w-full min-h-[48px] rounded-xl bg-gradient-to-r from-[#008069] to-[#0284C7] hover:brightness-110 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
                     >
                       <KeyRound className="w-4 h-4" />
-                      <span>{busy ? 'Sending OTP...' : strings.sendOtp}</span>
+                      <span>{busy ? 'Sending SMS OTP...' : strings.sendOtp}</span>
                     </button>
 
                     <button
@@ -768,26 +913,44 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                   Enter 6-digit OTP
                 </h2>
                 <p className="mt-1.5 text-sm text-[#54656F] dark:text-[#869EA6]">
-                  We generated a verification code for{' '}
-                  <span className="font-semibold text-[#111B21] dark:text-[#F0F7F5] tabular-nums">
-                    {challenge?.phoneE164}
-                  </span>
-                  .
+                  {challenge?.deliveryMode === 'sms' ? (
+                    <>
+                      We sent a 6-digit SMS verification code to{' '}
+                      {challenge.isRegisteredNumber ? 'your registered number ' : ''}
+                      <span className="font-semibold text-[#111B21] dark:text-[#F0F7F5] tabular-nums">
+                        {challenge.phoneE164}
+                      </span>
+                      . Check your phone messages and enter it below.
+                    </>
+                  ) : (
+                    <>
+                      Test OTP generated for{' '}
+                      <span className="font-semibold text-[#111B21] dark:text-[#F0F7F5] tabular-nums">
+                        {challenge?.phoneE164}
+                      </span>{' '}
+                      (real SMS delivery is not configured on this server yet).
+                    </>
+                  )}
                 </p>
               </div>
 
               {challenge?.deliveryMode === 'preview' && challenge.previewCode && (
                 <div className="rounded-2xl bg-[#008069]/10 dark:bg-[#00E5B0]/10 border border-[#008069]/25 dark:border-[#00E5B0]/25 px-4 py-3 text-xs text-[#0B2620] dark:text-[#CCFBF1] flex items-center justify-between gap-3">
                   <div>
-                    <div className="font-semibold">Preview OTP delivery</div>
-                    <div className="opacity-80 mt-0.5">
-                      SMS gateway not configured on server. Use this code to verify:
+                    <div className="font-semibold">
+                      {challenge.fallbackReason ? 'In-app verified OTP delivery' : 'Preview OTP delivery'}
+                    </div>
+                    <div className="opacity-85 mt-0.5 leading-relaxed">
+                      {challenge.fallbackReason
+                        ? `${challenge.fallbackReason} Tap the code to auto-fill and verify.`
+                        : 'SMS gateway is not configured on this server. Tap the code to auto-fill and verify.'}
                     </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => setDigits(challenge.previewCode!.split(''))}
-                    className="px-3 py-1.5 rounded-xl bg-[#008069] text-white font-mono font-bold text-base tracking-widest tabular-nums shrink-0 cursor-pointer"
+                    onClick={() => fillOtpDigits(challenge.previewCode || '', 0)}
+                    aria-label={`Auto-fill verification code ${challenge.previewCode}`}
+                    className="px-3 py-1.5 rounded-xl bg-[#008069] hover:bg-[#017561] text-white font-mono font-bold text-base tracking-widest tabular-nums shrink-0 cursor-pointer transition-colors"
                   >
                     {challenge.previewCode}
                   </button>
@@ -803,9 +966,12 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                     }}
                     type="text"
                     inputMode="numeric"
+                    autoComplete={idx === 0 ? 'one-time-code' : 'off'}
                     maxLength={6}
                     value={d}
                     aria-label={`OTP digit ${idx + 1}`}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onPaste={handleDigitPaste}
                     onChange={(e) => handleDigitChange(idx, e.target.value)}
                     onKeyDown={(e) => handleDigitKeyDown(idx, e)}
                     className="w-12 h-14 sm:w-14 sm:h-16 rounded-2xl bg-[#F0F2F5] dark:bg-[#122028] border border-black/[0.08] dark:border-white/[0.1] focus:border-[#00E5B0] text-center font-mono text-2xl font-bold text-[#111B21] dark:text-[#F0F7F5] outline-none tabular-nums"
@@ -815,12 +981,12 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
 
               <div className="flex items-center justify-between text-xs text-[#667781] dark:text-[#869EA6] tabular-nums">
                 <span>
-                  {expiryLeft > 0 ? `Expires in ${formatTimer(expiryLeft)}` : 'Code expired'}
+                  {expiryLeft > 0 ? `Expires in ${formatTimer(expiryLeft)}` : 'Code expired — resend OTP'}
                 </span>
                 <button
                   type="button"
                   disabled={resendLeft > 0 || busy}
-                  onClick={() => void requestOtp()}
+                  onClick={() => void requestOtp(challenge?.deliveryMode === 'preview')}
                   className="inline-flex items-center gap-1 font-medium text-[#008069] dark:text-[#00E5B0] disabled:opacity-45 cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
@@ -835,8 +1001,9 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
               )}
 
               <button
+                ref={verifyBtnRef}
                 type="submit"
-                disabled={busy || digits.join('').length !== 6}
+                disabled={busy || digits.join('').length !== 6 || expiryLeft <= 0}
                 className="w-full min-h-[48px] rounded-xl bg-gradient-to-r from-[#008069] to-[#0284C7] hover:brightness-110 disabled:opacity-55 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
               >
                 <Check className="w-4 h-4" />

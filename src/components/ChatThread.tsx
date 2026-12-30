@@ -40,6 +40,7 @@ interface ChatThreadProps {
   messages: ChatMessage[];
   currentUserId: string;
   isDark: boolean;
+  wallpaperStyle?: React.CSSProperties;
   isPeerOnline: boolean;
   isPinned: boolean;
   isLocked: boolean;
@@ -80,6 +81,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
   messages,
   currentUserId,
   isDark,
+  wallpaperStyle,
   isPeerOnline,
   isPinned,
   isLocked,
@@ -433,8 +435,9 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
       {/* Messages Canvas */}
       <div
         className={`flex-1 overflow-y-auto px-3 sm:px-6 lg:px-10 py-5 space-y-2.5 ${
-          isDark ? 'chat-wallpaper-dark' : 'chat-wallpaper-light'
+          wallpaperStyle ? '' : isDark ? 'chat-wallpaper-dark' : 'chat-wallpaper-light'
         }`}
+        style={wallpaperStyle}
       >
         <div className="flex justify-center mb-3">
           <span className="glass-panel rounded-full bg-white/75 dark:bg-[#101F27]/80 border border-black/[0.05] dark:border-white/[0.07] px-3.5 py-1 text-[11px] font-medium text-[#54656F] dark:text-[#9BB0B8]">
