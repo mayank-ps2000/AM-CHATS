@@ -1,17 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  addDoc,
-  collection,
-  doc,
-  limit,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-} from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type { CallSession, CallType, UserProfile } from '../types/chat';
 
 const ICE_SERVERS: RTCConfiguration = {
@@ -105,11 +92,11 @@ function createToneEngine() {
 
 interface UseWebRTCOptions {
   currentUser: UserProfile | null;
-  isFirebaseAuthenticated: boolean;
+  sessionToken: string | null;
   onCallLogged?: (session: CallSession) => void;
 }
 
-export function useWebRTC({ currentUser, isFirebaseAuthenticated, onCallLogged }: UseWebRTCOptions) {
+export function useWebRTC({ currentUser, sessionToken, onCallLogged }: UseWebRTCOptions) {
   const [activeCall, setActiveCall] = useState<CallSession | null>(null);
   const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
@@ -127,9 +114,9 @@ export function useWebRTC({ currentUser, isFirebaseAuthenticated, onCallLogged }
   const toneRef = useRef(createToneEngine());
   const localStreamRef = useRef<MediaStream | null>(null);
   const durationRef = useRef(0);
-  const callUnsubsRef = useRef<Array<() => void>>([]);
   const simConnectTimerRef = useRef<number | null>(null);
   const activeCallRef = useRef<CallSession | null>(null);
+  const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
 
   useEffect(() => {
     activeCallRef.current = activeCall;
@@ -139,18 +126,12 @@ export function useWebRTC({ currentUser, isFirebaseAuthenticated, onCallLogged }
     durationRef.current = durationSec;
   }, [durationSec]);
 
-  const clearCallListeners = useCallback(() => {
-    callUnsubsRef.current.forEach((unsub) => unsub());
-    callUnsubsRef.current = [];
-  }, []);
-
   const cleanupMedia = useCallback(() => {
     toneRef.current.stop();
     if (simConnectTimerRef.current !== null) {
       clearTimeout(simConnectTimerRef.current);
       simConnectTimerRef.current = null;
     }
-    clearCallListeners();
     if (pcRef.current) {
       pcRef.current.close();
       pcRef.current = null;
@@ -159,6 +140,7 @@ export function useWebRTC({ currentUser, isFirebaseAuthenticated, onCallLogged }
       localStreamRef.current.getTracks().forEach((track) => track.stop());
       localStreamRef.current = null;
     }
+    pendingIceRef.current = [];
     setLocalStream(null);
     setRemoteStream(null);
     setIsMuted(false);
@@ -166,69 +148,7 @@ export function useWebRTC({ currentUser, isFirebaseAuthenticated, onCallLogged }
     setIsMinimized(false);
     setMediaNotice(null);
     setDurationSec(0);
-  }, [clearCallListeners]);
-
-  // Listen for incoming Firestore WebRTC calls
-  useEffect(() => {
-    if (!isFirebaseAuthenticated || !currentUser?.uid) return;
-    const uid = currentUser.uid;
-    const callsQuery = query(
-      collection(db, 'calls'),
-      where('participantIds', 'array-contains', uid),
-      limit(20),
-    );
-
-    const unsub = onSnapshot(
-      callsQuery,
-      (snapshot) => {
-        snapshot.docChanges().forEach((change) => {
-          const data = change.doc.data() as Record<string, unknown>;
-          const status = String(data.status || '');
-          const calleeId = String(data.calleeId || '');
-          const session: CallSession = {
-            id: change.doc.id,
-            callerId: String(data.callerId || ''),
-            calleeId,
-            participantIds: Array.isArray(data.participantIds) ? (data.participantIds as string[]) : [],
-            callerName: String(data.callerName || 'Unknown'),
-            callerAvatar: String(data.callerAvatar || ''),
-            calleeName: String(data.calleeName || 'Unknown'),
-            calleeAvatar: String(data.calleeAvatar || ''),
-            type: data.type === 'video' ? 'video' : 'audio',
-            status: (status as CallSession['status']) || 'ringing',
-            offer: data.offer as CallSession['offer'],
-            answer: data.answer as CallSession['answer'],
-            durationSec: typeof data.durationSec === 'number' ? data.durationSec : 0,
-            createdAtMs:
-              (data.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || Date.now(),
-          };
-
-          if (status === 'ringing' && calleeId === uid && !activeCallRef.current) {
-            setIncomingCall(session);
-            toneRef.current.start('ringing');
-          } else if (['ended', 'declined', 'missed'].includes(status)) {
-            setIncomingCall((prev) => {
-              if (prev?.id === session.id) {
-                toneRef.current.stop();
-                return null;
-              }
-              return prev;
-            });
-            if (activeCallRef.current?.id === session.id) {
-              cleanupMedia();
-              setActiveCall(null);
-              onCallLogged?.(session);
-            }
-          }
-        });
-      },
-      (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'calls');
-      },
-    );
-
-    return () => unsub();
-  }, [isFirebaseAuthenticated, currentUser?.uid, cleanupMedia, onCallLogged]);
+  }, []);
 
   // Call duration timer while active
   useEffect(() => {
@@ -261,145 +181,234 @@ export function useWebRTC({ currentUser, isFirebaseAuthenticated, onCallLogged }
     }
   }, []);
 
-  const startCall = useCallback(
-    async (callee: { uid: string; displayName: string; avatarUrl: string }, type: CallType, isRealPeer: boolean) => {
-      if (!currentUser) return;
-      cleanupMedia();
-      const callId = `call_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      const session: CallSession = {
-        id: callId,
-        callerId: currentUser.uid,
-        calleeId: callee.uid,
-        participantIds: [currentUser.uid, callee.uid],
-        callerName: currentUser.displayName,
-        callerAvatar: currentUser.avatarUrl,
-        calleeName: callee.displayName,
-        calleeAvatar: callee.avatarUrl,
-        type,
-        status: 'ringing',
-        durationSec: 0,
-        createdAtMs: Date.now(),
-        isLocalSimulation: !isRealPeer || !isFirebaseAuthenticated,
-      };
-      setActiveCall(session);
-      setDurationSec(0);
-      setIsVideoEnabled(type === 'video');
-      toneRef.current.start('dialing');
+  const authHeaders = useCallback(
+    () => ({
+      'Content-Type': 'application/json',
+      ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
+    }),
+    [sessionToken],
+  );
 
-      const stream = await acquireMedia(type, 'user');
+  // Incoming SSE signaling handlers invoked by App.tsx
+  const handleIncomingCallEvent = useCallback((call: CallSession) => {
+    if (activeCallRef.current) return;
+    setIncomingCall(call);
+    toneRef.current.start('ringing');
+  }, []);
 
-      // Local preview / offline call session using real local media
-      if (!isRealPeer || !isFirebaseAuthenticated) {
-        simConnectTimerRef.current = window.setTimeout(() => {
-          toneRef.current.stop();
-          setActiveCall((prev) => (prev && prev.id === callId ? { ...prev, status: 'active' } : prev));
-        }, 1600);
-        return;
+  const handleCallAnsweredEvent = useCallback(
+    async (data: { callId: string; answer: RTCSessionDescriptionInit; status: string }) => {
+      if (activeCallRef.current?.id !== data.callId) return;
+      toneRef.current.stop();
+      setActiveCall((prev) => (prev && prev.id === data.callId ? { ...prev, status: 'active' } : prev));
+      const pc = pcRef.current;
+      if (pc && !pc.currentRemoteDescription && data.answer) {
+        try {
+          await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
+          for (const cand of pendingIceRef.current) {
+            await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          }
+          pendingIceRef.current = [];
+        } catch {
+          // ignored
+        }
       }
+    },
+    [],
+  );
 
-      // Real multi-user WebRTC signaling via Firestore
-      try {
-        const callDocRef = doc(db, 'calls', callId);
-        await setDoc(callDocRef, {
+  const handleCallIceEvent = useCallback(
+    async (data: { callId: string; candidate: string; sdpMid: string | null; sdpMLineIndex: number | null }) => {
+      if (activeCallRef.current?.id !== data.callId) return;
+      const init: RTCIceCandidateInit = {
+        candidate: data.candidate,
+        sdpMid: data.sdpMid,
+        sdpMLineIndex: data.sdpMLineIndex,
+      };
+      const pc = pcRef.current;
+      if (pc && pc.currentRemoteDescription) {
+        await pc.addIceCandidate(new RTCIceCandidate(init)).catch(() => {});
+      } else {
+        pendingIceRef.current.push(init);
+      }
+    },
+    [],
+  );
+
+  const handleCallEndedEvent = useCallback(
+    (data: { callId: string; call?: CallSession; status: CallSession['status']; durationSec: number }) => {
+      setIncomingCall((prev) => {
+        if (prev?.id === data.callId) {
+          toneRef.current.stop();
+          return null;
+        }
+        return prev;
+      });
+      if (activeCallRef.current?.id === data.callId) {
+        const current = activeCallRef.current;
+        cleanupMedia();
+        setActiveCall(null);
+        onCallLogged?.(data.call || { ...current, status: data.status, durationSec: data.durationSec });
+      }
+    },
+    [cleanupMedia, onCallLogged],
+  );
+
+  const startCall = useCallback(
+    async (
+      callee: { uid: string; displayName: string; avatarUrl: string; phoneE164?: string },
+      type: CallType,
+      isRealPeer: boolean,
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (!currentUser) return { ok: false, error: 'Sign in first to place a call.' };
+      cleanupMedia();
+
+      // Local preview call simulation using real device microphone/camera
+      if (!isRealPeer || !sessionToken) {
+        const callId = `call_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const session: CallSession = {
           id: callId,
           callerId: currentUser.uid,
           calleeId: callee.uid,
           participantIds: [currentUser.uid, callee.uid],
-          callerName: currentUser.displayName.slice(0, 80),
-          callerAvatar: currentUser.avatarUrl.slice(0, 512),
-          calleeName: callee.displayName.slice(0, 80),
-          calleeAvatar: callee.avatarUrl.slice(0, 512),
+          callerName: currentUser.displayName,
+          callerAvatar: currentUser.avatarUrl,
+          calleeName: callee.displayName,
+          calleeAvatar: callee.avatarUrl,
           type,
           status: 'ringing',
           durationSec: 0,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+          createdAtMs: Date.now(),
+          isLocalSimulation: true,
+        };
+        setActiveCall(session);
+        setDurationSec(0);
+        setIsVideoEnabled(type === 'video');
+        toneRef.current.start('dialing');
+        await acquireMedia(type, 'user');
+        simConnectTimerRef.current = window.setTimeout(() => {
+          toneRef.current.stop();
+          setActiveCall((prev) => (prev && prev.id === callId ? { ...prev, status: 'active' } : prev));
+        }, 1600);
+        return { ok: true };
+      }
 
-        const pc = new RTCPeerConnection(ICE_SERVERS);
-        pcRef.current = pc;
-        const incomingRemote = new MediaStream();
-        setRemoteStream(incomingRemote);
+      // Real multi-user WebRTC signaling over AM CHATS server
+      const stream = await acquireMedia(type, 'user');
+      const pc = new RTCPeerConnection(ICE_SERVERS);
+      pcRef.current = pc;
+      const incomingRemote = new MediaStream();
+      setRemoteStream(incomingRemote);
 
-        if (stream) {
-          stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+      if (stream) {
+        stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+      }
+      pc.ontrack = (event) => {
+        event.streams[0]?.getTracks().forEach((track) => incomingRemote.addTrack(track));
+        setRemoteStream(new MediaStream(incomingRemote.getTracks()));
+      };
+
+      const queuedLocalIce: Array<{ candidate: string; sdpMid: string | null; sdpMLineIndex: number | null }> = [];
+      let serverCallId = '';
+
+      pc.onicecandidate = (event) => {
+        if (!event.candidate) return;
+        const payload = {
+          candidate: event.candidate.candidate,
+          sdpMid: event.candidate.sdpMid ?? null,
+          sdpMLineIndex: event.candidate.sdpMLineIndex ?? null,
+        };
+        if (serverCallId) {
+          void fetch(`/api/calls/${encodeURIComponent(serverCallId)}/ice`, {
+            method: 'POST',
+            headers: authHeaders(),
+            body: JSON.stringify(payload),
+          }).catch(() => {});
+        } else {
+          queuedLocalIce.push(payload);
         }
+      };
 
-        pc.ontrack = (event) => {
-          event.streams[0]?.getTracks().forEach((track) => incomingRemote.addTrack(track));
-          setRemoteStream(new MediaStream(incomingRemote.getTracks()));
-        };
-
-        pc.onicecandidate = async (event) => {
-          if (event.candidate) {
-            const candId = `cand_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-            await setDoc(doc(db, 'calls', callId, 'callerCandidates', candId), {
-              candidate: event.candidate.candidate,
-              sdpMid: event.candidate.sdpMid ?? null,
-              sdpMLineIndex: event.candidate.sdpMLineIndex ?? null,
-              senderId: currentUser.uid,
-              createdAt: serverTimestamp(),
-            }).catch(() => {});
-          }
-        };
-
+      try {
         const offer = await pc.createOffer({
           offerToReceiveAudio: true,
           offerToReceiveVideo: type === 'video',
         });
         await pc.setLocalDescription(offer);
 
-        await updateDoc(callDocRef, {
-          offer: { type: offer.type, sdp: offer.sdp || '' },
-          updatedAt: serverTimestamp(),
+        const res = await fetch('/api/calls', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({
+            calleeId: callee.phoneE164 ? '' : callee.uid,
+            calleePhoneE164: callee.phoneE164 || '',
+            type,
+            offer: { type: offer.type, sdp: offer.sdp || '' },
+          }),
         });
+        const json = (await res.json()) as { call?: CallSession; calleeOnline?: boolean; error?: string };
+        if (!res.ok || !json.call) {
+          cleanupMedia();
+          return { ok: false, error: json.error || 'Unable to place call.' };
+        }
 
-        const unsubCall = onSnapshot(
-          callDocRef,
-          (snap) => {
-            const d = snap.data();
-            if (!d) return;
-            if (d.answer && !pc.currentRemoteDescription) {
-              toneRef.current.stop();
-              void pc.setRemoteDescription(new RTCSessionDescription(d.answer));
-            }
-            if (d.status === 'active') {
-              toneRef.current.stop();
-              setActiveCall((prev) => (prev && prev.id === callId ? { ...prev, status: 'active' } : prev));
-            }
-          },
-          (err) => handleFirestoreError(err, OperationType.GET, `calls/${callId}`),
-        );
+        serverCallId = json.call.id;
+        setActiveCall(json.call);
+        setDurationSec(0);
+        setIsVideoEnabled(type === 'video');
+        toneRef.current.start('dialing');
 
-        const unsubCalleeCand = onSnapshot(
-          collection(db, 'calls', callId, 'calleeCandidates'),
-          (snap) => {
-            snap.docChanges().forEach((ch) => {
-              if (ch.type === 'added') {
-                const c = ch.doc.data();
-                void pc.addIceCandidate(
-                  new RTCIceCandidate({
-                    candidate: c.candidate,
-                    sdpMid: c.sdpMid,
-                    sdpMLineIndex: c.sdpMLineIndex,
-                  }),
-                ).catch(() => {});
-              }
-            });
-          },
-          (err) => handleFirestoreError(err, OperationType.LIST, `calls/${callId}/calleeCandidates`),
-        );
+        if (!json.calleeOnline) {
+          setMediaNotice('Ringing — recipient may be offline. They will see the call when they open AM CHATS.');
+        }
 
-        callUnsubsRef.current.push(unsubCall, unsubCalleeCand);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `calls/${callId}`);
+        for (const ice of queuedLocalIce) {
+          void fetch(`/api/calls/${encodeURIComponent(serverCallId)}/ice`, {
+            method: 'POST',
+            headers: authHeaders(),
+            body: JSON.stringify(ice),
+          }).catch(() => {});
+        }
+
+        return { ok: true };
+      } catch {
+        cleanupMedia();
+        return { ok: false, error: 'Network error while connecting your call.' };
       }
     },
-    [currentUser, isFirebaseAuthenticated, cleanupMedia, acquireMedia],
+    [currentUser, sessionToken, cleanupMedia, acquireMedia, authHeaders],
+  );
+
+  const startCallByPhone = useCallback(
+    async (phoneE164: string, type: CallType): Promise<{ ok: boolean; error?: string }> => {
+      if (!sessionToken) {
+        return startCall(
+          {
+            uid: `phone_${phoneE164}`,
+            displayName: phoneE164,
+            avatarUrl: '',
+            phoneE164,
+          },
+          type,
+          false,
+        );
+      }
+      return startCall(
+        {
+          uid: '',
+          displayName: phoneE164,
+          avatarUrl: '',
+          phoneE164,
+        },
+        type,
+        true,
+      );
+    },
+    [sessionToken, startCall],
   );
 
   const answerIncomingCall = useCallback(async () => {
-    if (!incomingCall || !currentUser) return;
+    if (!incomingCall || !currentUser || !sessionToken) return;
     const call = incomingCall;
     setIncomingCall(null);
     toneRef.current.stop();
@@ -409,7 +418,6 @@ export function useWebRTC({ currentUser, isFirebaseAuthenticated, onCallLogged }
 
     const stream = await acquireMedia(call.type, 'user');
     try {
-      const callDocRef = doc(db, 'calls', call.id);
       const pc = new RTCPeerConnection(ICE_SERVERS);
       pcRef.current = pc;
       const incomingRemote = new MediaStream();
@@ -424,68 +432,52 @@ export function useWebRTC({ currentUser, isFirebaseAuthenticated, onCallLogged }
         setRemoteStream(new MediaStream(incomingRemote.getTracks()));
       };
 
-      pc.onicecandidate = async (event) => {
-        if (event.candidate) {
-          const candId = `cand_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-          await setDoc(doc(db, 'calls', call.id, 'calleeCandidates', candId), {
+      pc.onicecandidate = (event) => {
+        if (!event.candidate) return;
+        void fetch(`/api/calls/${encodeURIComponent(call.id)}/ice`, {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({
             candidate: event.candidate.candidate,
             sdpMid: event.candidate.sdpMid ?? null,
             sdpMLineIndex: event.candidate.sdpMLineIndex ?? null,
-            senderId: currentUser.uid,
-            createdAt: serverTimestamp(),
-          }).catch(() => {});
-        }
+          }),
+        }).catch(() => {});
       };
 
       if (call.offer) {
         await pc.setRemoteDescription(new RTCSessionDescription(call.offer));
+        for (const cand of pendingIceRef.current) {
+          await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+        }
+        pendingIceRef.current = [];
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
-        await updateDoc(callDocRef, {
-          answer: { type: answer.type, sdp: answer.sdp || '' },
-          status: 'active',
-          updatedAt: serverTimestamp(),
+        await fetch(`/api/calls/${encodeURIComponent(call.id)}/answer`, {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({ answer: { type: answer.type, sdp: answer.sdp || '' } }),
         });
       }
-
-      const unsubCallerCand = onSnapshot(
-        collection(db, 'calls', call.id, 'callerCandidates'),
-        (snap) => {
-          snap.docChanges().forEach((ch) => {
-            if (ch.type === 'added') {
-              const c = ch.doc.data();
-              void pc.addIceCandidate(
-                new RTCIceCandidate({
-                  candidate: c.candidate,
-                  sdpMid: c.sdpMid,
-                  sdpMLineIndex: c.sdpMLineIndex,
-                }),
-              ).catch(() => {});
-            }
-          });
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, `calls/${call.id}/callerCandidates`),
-      );
-      callUnsubsRef.current.push(unsubCallerCand);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `calls/${call.id}`);
+    } catch {
+      setMediaNotice('Could not complete the WebRTC handshake.');
     }
-  }, [incomingCall, currentUser, acquireMedia]);
+  }, [incomingCall, currentUser, sessionToken, acquireMedia, authHeaders]);
 
   const declineIncomingCall = useCallback(async () => {
     if (!incomingCall) return;
     const call = incomingCall;
     setIncomingCall(null);
     toneRef.current.stop();
-    if (isFirebaseAuthenticated) {
-      await updateDoc(doc(db, 'calls', call.id), {
-        status: 'declined',
-        durationSec: 0,
-        updatedAt: serverTimestamp(),
+    if (sessionToken) {
+      await fetch(`/api/calls/${encodeURIComponent(call.id)}/end`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ status: 'declined', durationSec: 0 }),
       }).catch(() => {});
     }
     onCallLogged?.({ ...call, status: 'declined', durationSec: 0 });
-  }, [incomingCall, isFirebaseAuthenticated, onCallLogged]);
+  }, [incomingCall, sessionToken, authHeaders, onCallLogged]);
 
   const endCall = useCallback(async () => {
     const call = activeCallRef.current;
@@ -494,15 +486,15 @@ export function useWebRTC({ currentUser, isFirebaseAuthenticated, onCallLogged }
     setActiveCall(null);
     if (!call) return;
     const endedStatus: CallSession['status'] = call.status === 'ringing' ? 'missed' : 'ended';
-    if (!call.isLocalSimulation && isFirebaseAuthenticated) {
-      await updateDoc(doc(db, 'calls', call.id), {
-        status: endedStatus,
-        durationSec: finalDur,
-        updatedAt: serverTimestamp(),
+    if (!call.isLocalSimulation && sessionToken) {
+      await fetch(`/api/calls/${encodeURIComponent(call.id)}/end`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ status: endedStatus, durationSec: finalDur }),
       }).catch(() => {});
     }
     onCallLogged?.({ ...call, status: endedStatus, durationSec: finalDur });
-  }, [cleanupMedia, isFirebaseAuthenticated, onCallLogged]);
+  }, [cleanupMedia, sessionToken, authHeaders, onCallLogged]);
 
   const toggleMute = useCallback(() => {
     setIsMuted((prev) => {
@@ -587,9 +579,6 @@ export function useWebRTC({ currentUser, isFirebaseAuthenticated, onCallLogged }
     };
   }, [cleanupMedia]);
 
-  // Also export addDoc reference usage cleanup so lint stays clean
-  void addDoc;
-
   return {
     activeCall,
     incomingCall,
@@ -604,6 +593,7 @@ export function useWebRTC({ currentUser, isFirebaseAuthenticated, onCallLogged }
     isMinimized,
     setIsMinimized,
     startCall,
+    startCallByPhone,
     answerIncomingCall,
     declineIncomingCall,
     endCall,
@@ -613,5 +603,9 @@ export function useWebRTC({ currentUser, isFirebaseAuthenticated, onCallLogged }
     toggleHold,
     toggleSpeaker,
     pressKeypadDigit,
+    handleIncomingCallEvent,
+    handleCallAnsweredEvent,
+    handleCallIceEvent,
+    handleCallEndedEvent,
   };
 }

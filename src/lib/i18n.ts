@@ -32,9 +32,11 @@ export interface UIStrings {
   regionLabel: string;
   languageLabel: string;
   continueBtn: string;
-  signInGoogle: string;
+  sendOtp: string;
+  verifyOtp: string;
   previewMode: string;
   installApp: string;
+  privacyPolicy: string;
 }
 
 const EN: UIStrings = {
@@ -66,14 +68,16 @@ const EN: UIStrings = {
   recentUpdates: 'Recent updates',
   callHistory: 'Recent calls',
   welcomeTitle: 'Welcome to AM CHATS',
-  welcomeSubtitle: 'Fast messaging, real voice and video calls, and your built-in AM CHATS personal AI.',
-  phoneLabel: 'Authorized phone number',
+  welcomeSubtitle: 'Phone-verified messaging, direct voice and video calling by phone number, and your AM CHATS personal AI.',
+  phoneLabel: 'Phone number',
   regionLabel: 'Region & country code',
   languageLabel: 'App language',
   continueBtn: 'Continue',
-  signInGoogle: 'Verify & sign in with Google',
+  sendOtp: 'Send OTP code',
+  verifyOtp: 'Verify OTP & Enter',
   previewMode: 'Explore in local preview',
   installApp: 'Install AM CHATS',
+  privacyPolicy: 'Privacy Policy',
 };
 
 const TRANSLATIONS: Record<string, Partial<UIStrings>> = {
@@ -91,12 +95,14 @@ const TRANSLATIONS: Record<string, Partial<UIStrings>> = {
     unread: 'अपठित',
     aiSubtitle: 'व्यक्तिगत AI सहायक',
     welcomeTitle: 'AM CHATS में आपका स्वागत है',
-    phoneLabel: 'अधिकृत फ़ोन नंबर',
+    phoneLabel: 'फ़ोन नंबर',
     regionLabel: 'क्षेत्र और देश कोड',
     languageLabel: 'ऐप भाषा',
     continueBtn: 'जारी रखें',
-    signInGoogle: 'Google से सत्यापित करें और साइन इन करें',
+    sendOtp: 'OTP कोड भेजें',
+    verifyOtp: 'OTP सत्यापित करें',
     installApp: 'AM CHATS इंस्टॉल करें',
+    privacyPolicy: 'गोपनीयता नीति',
   },
   es: {
     chats: 'Chats',
@@ -112,12 +118,14 @@ const TRANSLATIONS: Record<string, Partial<UIStrings>> = {
     unread: 'No leídos',
     aiSubtitle: 'Asistente personal de IA',
     welcomeTitle: 'Bienvenido a AM CHATS',
-    phoneLabel: 'Número de teléfono autorizado',
+    phoneLabel: 'Número de teléfono',
     regionLabel: 'Región y código de país',
     languageLabel: 'Idioma de la app',
     continueBtn: 'Continuar',
-    signInGoogle: 'Verificar e iniciar con Google',
+    sendOtp: 'Enviar código OTP',
+    verifyOtp: 'Verificar OTP y entrar',
     installApp: 'Instalar AM CHATS',
+    privacyPolicy: 'Política de privacidad',
   },
   fr: {
     chats: 'Discussions',
@@ -133,12 +141,14 @@ const TRANSLATIONS: Record<string, Partial<UIStrings>> = {
     unread: 'Non lues',
     aiSubtitle: 'Assistant IA personnel',
     welcomeTitle: 'Bienvenue sur AM CHATS',
-    phoneLabel: 'Numéro de téléphone autorisé',
+    phoneLabel: 'Numéro de téléphone',
     regionLabel: 'Région et indicatif',
     languageLabel: 'Langue de l’app',
     continueBtn: 'Continuer',
-    signInGoogle: 'Vérifier et continuer avec Google',
+    sendOtp: 'Envoyer le code OTP',
+    verifyOtp: 'Vérifier et entrer',
     installApp: 'Installer AM CHATS',
+    privacyPolicy: 'Confidentialité',
   },
   ar: {
     chats: 'الدردشات',
@@ -154,12 +164,14 @@ const TRANSLATIONS: Record<string, Partial<UIStrings>> = {
     unread: 'غير مقروءة',
     aiSubtitle: 'المساعد الشخصي بالذكاء الاصطناعي',
     welcomeTitle: 'مرحبًا بك في AM CHATS',
-    phoneLabel: 'رقم الهاتف المعتمد',
+    phoneLabel: 'رقم الهاتف',
     regionLabel: 'المنطقة ورمز الدولة',
     languageLabel: 'لغة التطبيق',
     continueBtn: 'متابعة',
-    signInGoogle: 'التحقق والدخول عبر Google',
+    sendOtp: 'إرسال رمز التحقق OTP',
+    verifyOtp: 'تأكيد الرمز والدخول',
     installApp: 'تثبيت AM CHATS',
+    privacyPolicy: 'سياسة الخصوصية',
   },
   de: {
     chats: 'Chats',
@@ -175,12 +187,14 @@ const TRANSLATIONS: Record<string, Partial<UIStrings>> = {
     unread: 'Ungelesen',
     aiSubtitle: 'Persönlicher KI-Assistent',
     welcomeTitle: 'Willkommen bei AM CHATS',
-    phoneLabel: 'Autorisierte Telefonnummer',
+    phoneLabel: 'Telefonnummer',
     regionLabel: 'Region & Ländervorwahl',
     languageLabel: 'App-Sprache',
     continueBtn: 'Weiter',
-    signInGoogle: 'Mit Google bestätigen & anmelden',
+    sendOtp: 'OTP-Code senden',
+    verifyOtp: 'OTP bestätigen & starten',
     installApp: 'AM CHATS installieren',
+    privacyPolicy: 'Datenschutz',
   },
   ja: {
     chats: 'トーク',
@@ -196,12 +210,14 @@ const TRANSLATIONS: Record<string, Partial<UIStrings>> = {
     unread: '未読',
     aiSubtitle: 'パーソナルAIアシスタント',
     welcomeTitle: 'AM CHATSへようこそ',
-    phoneLabel: '認証済み電話番号',
+    phoneLabel: '電話番号',
     regionLabel: '地域と国番号',
     languageLabel: 'アプリ言語',
     continueBtn: '続ける',
-    signInGoogle: 'Googleで認証してログイン',
+    sendOtp: 'OTPコードを送信',
+    verifyOtp: '認証して開始',
     installApp: 'AM CHATSをインストール',
+    privacyPolicy: 'プライバシーポリシー',
   },
 };
 

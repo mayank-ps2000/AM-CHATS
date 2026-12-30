@@ -5,6 +5,13 @@
   :root {
     --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --am-accent: #00E5B0;
+    --am-accent-2: #0EA5E9;
+    --am-bg: #070E12;
+    --am-surface: #0B151B;
+    --am-surface-alt: #122028;
+    --am-bubble-out: linear-gradient(135deg, #045E4C, #027362);
+    --am-bubble-out-border: rgba(0, 229, 176, 0.22);
   }
 
   html, body, #root {
@@ -18,58 +25,143 @@
   }
 }
 
-/* Safe area helpers for iOS standalone PWA */
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-.pt-safe {
-  padding-top: env(safe-area-inset-top, 0px);
+/* Safe area helpers for Android edge-to-edge & iOS standalone PWA */
+@layer utilities {
+  .pb-safe {
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  }
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .am-accent-text {
+    color: var(--am-accent);
+  }
+  .am-accent-bg {
+    background-image: linear-gradient(135deg, var(--am-accent), var(--am-accent-2));
+  }
+  .am-accent-ring {
+    border-color: var(--am-accent);
+  }
+  .am-bubble-outgoing {
+    background-image: var(--am-bubble-out);
+    border-color: var(--am-bubble-out-border);
+  }
 }
 
-/* Subtle WhatsApp-inspired geometric chat canvas pattern */
+/* Theme-aware futuristic spatial chat wallpapers */
 .chat-wallpaper-light {
-  background-color: #EFEAE2;
-  background-image: radial-gradient(rgba(17, 27, 33, 0.045) 1px, transparent 1px),
-    radial-gradient(rgba(0, 128, 105, 0.035) 1px, transparent 1px);
-  background-size: 28px 28px;
-  background-position: 0 0, 14px 14px;
+  background-color: var(--am-bg, #EDF2F1);
+  background-image:
+    radial-gradient(circle at 18% 12%, color-mix(in srgb, var(--am-accent) 12%, transparent), transparent 42%),
+    radial-gradient(circle at 82% 84%, color-mix(in srgb, var(--am-accent-2) 10%, transparent), transparent 46%),
+    radial-gradient(rgba(17, 27, 33, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 26px 26px;
 }
 
 .chat-wallpaper-dark {
-  background-color: #0B141A;
-  background-image: radial-gradient(rgba(233, 237, 239, 0.04) 1px, transparent 1px),
-    radial-gradient(rgba(0, 168, 132, 0.04) 1px, transparent 1px);
-  background-size: 28px 28px;
-  background-position: 0 0, 14px 14px;
+  background-color: var(--am-bg, #070E12);
+  background-image:
+    radial-gradient(circle at 20% 10%, color-mix(in srgb, var(--am-accent) 13%, transparent), transparent 42%),
+    radial-gradient(circle at 85% 88%, color-mix(in srgb, var(--am-accent-2) 12%, transparent), transparent 45%),
+    radial-gradient(rgba(233, 237, 239, 0.038) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 26px 26px;
+}
+
+/* Theme surface overrides when upgraded themes are selected */
+[data-am-theme="cyber-sapphire"] .dark\:bg-\[\#070E12\],
+[data-am-theme="aurora-violet"] .dark\:bg-\[\#070E12\],
+[data-am-theme="solar-amber"] .dark\:bg-\[\#070E12\] {
+  background-color: var(--am-bg);
+}
+
+[data-am-theme="cyber-sapphire"] .dark\:bg-\[\#0B151B\],
+[data-am-theme="cyber-sapphire"] .dark\:bg-\[\#091217\],
+[data-am-theme="aurora-violet"] .dark\:bg-\[\#0B151B\],
+[data-am-theme="aurora-violet"] .dark\:bg-\[\#091217\],
+[data-am-theme="solar-amber"] .dark\:bg-\[\#0B151B\],
+[data-am-theme="solar-amber"] .dark\:bg-\[\#091217\] {
+  background-color: var(--am-surface);
+}
+
+[data-am-theme="cyber-sapphire"] .dark\:bg-\[\#122028\],
+[data-am-theme="aurora-violet"] .dark\:bg-\[\#122028\],
+[data-am-theme="solar-amber"] .dark\:bg-\[\#122028\] {
+  background-color: var(--am-surface-alt);
+}
+
+/* Translucent glass surface helpers */
+.glass-panel {
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
 }
 
 /* Subtle custom scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(134, 150, 160, 0.35);
+  background: rgba(134, 150, 160, 0.28);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(134, 150, 160, 0.55);
+  background: color-mix(in srgb, var(--am-accent) 60%, transparent);
 }
 
-/* AM CHATS AI ring gradient animation (transform-only for compositor safety) */
+/* AM CHATS AI ring gradient animation (compositor-only transform) */
 @keyframes am-ring-spin {
   to {
     transform: rotate(360deg);
   }
 }
 .am-ai-ring-spin {
-  animation: am-ring-spin 8s linear infinite;
+  animation: am-ring-spin 7s linear infinite;
 }
+
+/* Orbital voice/call pulse ring (compositor-only transform & opacity) */
+@keyframes am-orbit-pulse {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.48;
+  }
+  70% {
+    transform: scale(1.38);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.38);
+    opacity: 0;
+  }
+}
+.am-orbit-ring {
+  animation: am-orbit-pulse 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+.am-orbit-ring-delay {
+  animation: am-orbit-pulse 2.6s cubic-bezier(0.16, 1, 0.3, 1) 1.3s infinite;
+}
+
+/* Voice recorder waveform bar bounce (compositor-only transform) */
+@keyframes am-wave-bar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.am-wave-bar {
+  transform-origin: center;
+  animation: am-wave-bar 0.9s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .am-ai-ring-spin {
+  .am-ai-ring-spin,
+  .am-orbit-ring,
+  .am-orbit-ring-delay,
+  .am-wave-bar {
     animation: none;
   }
 }

@@ -54,7 +54,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                   Install AM CHATS
                 </h3>
                 <p className="mt-1 text-sm text-[#54656F] dark:text-[#8696A0]">
-                  Add AM CHATS to your home screen for the native full-screen app experience on iOS and desktop.
+                  Add AM CHATS to your home screen for the full-screen app experience on Android, iOS, and desktop.
                 </p>
               </div>
               <button
@@ -69,21 +69,21 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
             <ol className="mt-5 space-y-3 text-sm text-[#111B21] dark:text-[#E9EDEF]">
               <li className="flex items-center gap-3">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F0F2F5] dark:bg-[#2A3942] text-[#008069] dark:text-[#00A884]">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F0F2F5] dark:bg-[#2A3942] text-[#008069] dark:text-[#00E5B0]">
                   <Share className="w-4 h-4" />
                 </span>
                 <span>
                   {isIOS
                     ? 'Tap the Share button in Safari.'
-                    : 'Open your browser menu (or Share icon on Safari).'}
+                    : 'Open your Android Chrome or browser menu.'}
                 </span>
               </li>
               <li className="flex items-center gap-3">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F0F2F5] dark:bg-[#2A3942] text-[#008069] dark:text-[#00A884]">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F0F2F5] dark:bg-[#2A3942] text-[#008069] dark:text-[#00E5B0]">
                   <PlusSquare className="w-4 h-4" />
                 </span>
                 <span>
-                  Select <strong>Add to Home Screen</strong> / <strong>Install App</strong> as <strong>AM CHATS</strong>.
+                  Tap <strong>Install app</strong> or <strong>Add to Home screen</strong> as <strong>AM CHATS</strong>.
                 </span>
               </li>
             </ol>

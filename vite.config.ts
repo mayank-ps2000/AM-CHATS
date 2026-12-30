@@ -18,10 +18,11 @@ export default defineConfig(() => {
           name: 'AM CHATS',
           short_name: 'AM CHATS',
           description: 'Real-time messaging, voice and video calling, authorized phone sign-in, and your AM CHATS personal AI assistant.',
-          theme_color: '#008069',
-          background_color: '#0B141A',
+          theme_color: '#070E12',
+          background_color: '#070E12',
           display: 'standalone',
           orientation: 'portrait-primary',
+          categories: ['social', 'communication'],
           start_url: '/',
           scope: '/',
           icons: [

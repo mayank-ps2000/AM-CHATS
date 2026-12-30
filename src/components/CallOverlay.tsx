@@ -258,14 +258,24 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
       {/* Center Caller Identity */}
       <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 text-center">
         {(!hasRemoteVideo && !hasLocalVideo) && (
-          <Avatar name={peerName} src={peerAvatar} size="xl" className="ring-4 ring-white/15" />
+          <div className="relative flex items-center justify-center">
+            <span
+              className="am-orbit-ring absolute w-28 h-28 rounded-full border border-[#00E5B0]/45 pointer-events-none"
+              aria-hidden="true"
+            />
+            <span
+              className="am-orbit-ring-delay absolute w-28 h-28 rounded-full border border-[#38BDF8]/35 pointer-events-none"
+              aria-hidden="true"
+            />
+            <Avatar name={peerName} src={peerAvatar} size="xl" className="relative ring-2 ring-white/25 shadow-2xl" />
+          </div>
         )}
         <h2 className="mt-5 font-display text-3xl font-semibold drop-shadow-sm">{peerName}</h2>
         <p className="mt-1.5 text-sm font-medium text-white/85 tabular-nums">{statusLabel}</p>
 
         {activeCall.isLocalSimulation && (
           <p className="mt-3 max-w-xs text-xs text-white/75">
-            Local call preview using your device microphone and camera. Sign in with Google to call other registered AM CHATS users live.
+            Local call preview using your device microphone and camera. Verify your phone number with OTP to call other AM CHATS users live.
           </p>
         )}
 
