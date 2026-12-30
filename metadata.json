@@ -1,0 +1,6 @@
+{
+  "name": "AM CHATS",
+  "description": "Messaging, real-time voice and video calling, authorized phone sign-in with language and region selection, and the built-in AM CHATS personal AI assistant.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

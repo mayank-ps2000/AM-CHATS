@@ -1,0 +1,75 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+  }
+
+  html, body, #root {
+    height: 100%;
+    font-family: var(--font-body);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Safe area helpers for iOS standalone PWA */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Subtle WhatsApp-inspired geometric chat canvas pattern */
+.chat-wallpaper-light {
+  background-color: #EFEAE2;
+  background-image: radial-gradient(rgba(17, 27, 33, 0.045) 1px, transparent 1px),
+    radial-gradient(rgba(0, 128, 105, 0.035) 1px, transparent 1px);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
+}
+
+.chat-wallpaper-dark {
+  background-color: #0B141A;
+  background-image: radial-gradient(rgba(233, 237, 239, 0.04) 1px, transparent 1px),
+    radial-gradient(rgba(0, 168, 132, 0.04) 1px, transparent 1px);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(134, 150, 160, 0.35);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(134, 150, 160, 0.55);
+}
+
+/* AM CHATS AI ring gradient animation (transform-only for compositor safety) */
+@keyframes am-ring-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.am-ai-ring-spin {
+  animation: am-ring-spin 8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .am-ai-ring-spin {
+    animation: none;
+  }
+}

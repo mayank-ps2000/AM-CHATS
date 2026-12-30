@@ -1,0 +1,208 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing authorized phone number and email (owner-only).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "phoneNumber": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "phoneE164": { "type": "string", "minLength": 6, "maxLength": 20, "pattern": "^\\+[1-9][0-9]{5,15}$" },
+        "countryCode": { "type": "string", "minLength": 2, "maxLength": 4 },
+        "dialCode": { "type": "string", "minLength": 2, "maxLength": 8 },
+        "region": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "language": { "type": "string", "minLength": 2, "maxLength": 16 },
+        "about": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "avatarUrl": { "type": "string", "minLength": 0, "maxLength": 512 },
+        "isOnline": { "type": "boolean" },
+        "lastSeen": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "phoneNumber", "phoneE164", "countryCode", "dialCode", "region", "language", "about", "avatarUrl", "isOnline", "createdAt", "updatedAt"]
+    },
+    "DirectoryEntry": {
+      "title": "DirectoryEntry",
+      "description": "Non-PII public profile card for signed-in contact discovery and presence.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "maskedPhone": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "region": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "language": { "type": "string", "minLength": 2, "maxLength": 16 },
+        "about": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "avatarUrl": { "type": "string", "minLength": 0, "maxLength": 512 },
+        "isOnline": { "type": "boolean" },
+        "isDiscoverable": { "type": "boolean" },
+        "lastSeen": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "maskedPhone", "region", "language", "about", "avatarUrl", "isOnline", "isDiscoverable", "updatedAt"]
+    },
+    "PhoneLookup": {
+      "title": "PhoneLookup",
+      "description": "SHA-256 E.164 phone hash lookup document for exact-match contact discovery without list scraping.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "maskedPhone": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "region": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "about": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "avatarUrl": { "type": "string", "minLength": 0, "maxLength": 512 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "maskedPhone", "region", "about", "avatarUrl", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Direct 1:1 messaging thread between two authenticated users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array", "description": "Exactly two participant UIDs." },
+        "participantNames": { "type": "object" },
+        "participantAvatars": { "type": "object" },
+        "participantPhones": { "type": "object" },
+        "lastMessage": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "lastMessageSenderId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "lastMessageType": { "type": "string", "enum": ["text", "image", "audio", "call_log", "system"] },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "participantIds", "participantNames", "participantAvatars", "participantPhones", "lastMessage", "lastMessageSenderId", "lastMessageType", "lastMessageAt", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Individual message inside a conversation subcollection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "text": { "type": "string", "minLength": 0, "maxLength": 4000 },
+        "type": { "type": "string", "enum": ["text", "image", "audio", "call_log", "system"] },
+        "mediaUrl": { "type": "string", "minLength": 0, "maxLength": 512 },
+        "durationSec": { "type": "number" },
+        "status": { "type": "string", "enum": ["sent", "delivered", "read"] },
+        "replyToId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "replyToText": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "reaction": { "type": "string", "minLength": 0, "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "conversationId", "senderId", "text", "type", "status", "createdAt", "updatedAt"]
+    },
+    "CallSession": {
+      "title": "CallSession",
+      "description": "WebRTC signaling session for real-time peer-to-peer audio and video calling.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "callerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "calleeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array" },
+        "callerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "callerAvatar": { "type": "string", "minLength": 0, "maxLength": 512 },
+        "calleeName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "calleeAvatar": { "type": "string", "minLength": 0, "maxLength": 512 },
+        "type": { "type": "string", "enum": ["audio", "video"] },
+        "status": { "type": "string", "enum": ["ringing", "active", "declined", "missed", "ended"] },
+        "offer": { "type": "object" },
+        "answer": { "type": "object" },
+        "durationSec": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "callerId", "calleeId", "participantIds", "callerName", "callerAvatar", "calleeName", "calleeAvatar", "type", "status", "durationSec", "createdAt", "updatedAt"]
+    },
+    "IceCandidate": {
+      "title": "IceCandidate",
+      "description": "WebRTC ICE candidate for call negotiation.",
+      "type": "object",
+      "properties": {
+        "candidate": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "sdpMid": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "sdpMLineIndex": { "type": "number" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["candidate", "senderId", "createdAt"]
+    },
+    "AIMessage": {
+      "title": "AIMessage",
+      "description": "Private conversation message with the AM CHATS personal AI assistant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 12000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "role", "text", "createdAt"]
+    },
+    "StatusUpdate": {
+      "title": "StatusUpdate",
+      "description": "24-hour WhatsApp-style status update shared with other signed-in users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "ownerAvatar": { "type": "string", "minLength": 0, "maxLength": 512 },
+        "caption": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "bgColor": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "ownerName", "ownerAvatar", "caption", "bgColor", "isPublic", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only private user profile storing phone number, email, region, and language."
+    },
+    "/directory/{userId}": {
+      "schema": { "$ref": "#/entities/DirectoryEntry" },
+      "description": "Public non-PII contact card for signed-in users."
+    },
+    "/phoneLookup/{phoneHash}": {
+      "schema": { "$ref": "#/entities/PhoneLookup" },
+      "description": "Exact-match SHA-256 E.164 phone lookup map; list disabled."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Direct 1:1 conversations restricted to participants."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Conversation messages subcollection protected by parent membership."
+    },
+    "/calls/{callId}": {
+      "schema": { "$ref": "#/entities/CallSession" },
+      "description": "Real-time WebRTC signaling sessions for audio and video calls."
+    },
+    "/calls/{callId}/callerCandidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/IceCandidate" },
+      "description": "ICE candidates written by caller and read by participants."
+    },
+    "/calls/{callId}/calleeCandidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/IceCandidate" },
+      "description": "ICE candidates written by callee and read by participants."
+    },
+    "/aiMessages/{userId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/AIMessage" },
+      "description": "Owner-only AM CHATS personal AI message history."
+    },
+    "/statuses/{statusId}": {
+      "schema": { "$ref": "#/entities/StatusUpdate" },
+      "description": "Status updates visible to signed-in users."
+    }
+  }
+}
